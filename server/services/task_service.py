@@ -12,7 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from server.models.task import Task, TaskStatus
 from server.models.case import Case, CaseStatus
 from server.models.evidence import Evidence
-from server.models.audit_log import AuditLog
+from server.integrity.chain import append_audit_log
+from server.integrity.seal import ensure_case_writable
 from server.adapters import get_adapter
 from server.services.logging import get_logger
 
@@ -36,6 +37,7 @@ async def create_task(
     case = case.scalar_one_or_none()
     if not case:
         raise ValueError(f"案件不存在: case_id={case_id}")
+    await ensure_case_writable(db, case_id)
 
     if evidence_id:
         evidence = await db.execute(select(Evidence).where(Evidence.id == evidence_id))
@@ -68,15 +70,11 @@ async def create_task(
     if case.status == CaseStatus.OPEN:
         case.status = CaseStatus.ANALYZING
 
-    audit = AuditLog(
-        case_id=case_id,
-        action="task_created",
-        detail={"task_id": task.id, "tool_name": tool_name, "evidence_id": evidence_id, "params": params},
-        operator=operator,
-        ip_address=ip_address,
+    await append_audit_log(
+        db, case_id, "task_created",
+        {"task_id": task.id, "tool_name": tool_name, "evidence_id": evidence_id, "params": params},
+        operator, ip_address,
     )
-    db.add(audit)
-    await db.flush()
 
     logger.info(f"任务创建成功 | case_id={case_id}, task_id={task.id}, tool_name={tool_name}")
 
@@ -100,6 +98,7 @@ async def _execute_task(
     task_id = task.id
     async with async_session_factory() as db:
         try:
+            await ensure_case_writable(db, task.case_id)
             # 更新为 RUNNING
             await db.execute(
                 update(Task).where(Task.id == task_id).values(
@@ -127,6 +126,7 @@ async def _execute_task(
                 run_params.setdefault("image", evidence_path)
 
             # 更新进度
+            await ensure_case_writable(db, task.case_id)
             await db.execute(
                 update(Task).where(Task.id == task_id).values(progress=30)
             )
@@ -136,6 +136,7 @@ async def _execute_task(
             result = await adapter.run(run_params)
 
             if result.success:
+                await ensure_case_writable(db, task.case_id)
                 await db.execute(
                     update(Task).where(Task.id == task_id).values(
                         status=TaskStatus.COMPLETED,
@@ -157,6 +158,10 @@ async def _execute_task(
 
 # 标记任务失败
 async def _fail_task(db: AsyncSession, task_id: int, error: str):
+    task = await get_task(db, task_id)
+    if task is None:
+        return
+    await ensure_case_writable(db, task.case_id)
     await db.execute(
         update(Task).where(Task.id == task_id).values(
             status=TaskStatus.FAILED,
@@ -211,6 +216,7 @@ async def update_task_status(
     task = await get_task(db, task_id)
     if not task:
         return None
+    await ensure_case_writable(db, task.case_id)
     task.status = status
     if result_path is not None:
         task.result_path = result_path
@@ -237,6 +243,7 @@ async def cancel_task(
         return False
     if task.status not in (TaskStatus.PENDING, TaskStatus.RUNNING):
         return False
+    await ensure_case_writable(db, task.case_id)
 
     # 取消 asyncio task
     asyncio_task = _running_tasks.pop(task_id, None)
@@ -248,15 +255,10 @@ async def cancel_task(
     task.progress = 0
     task.end_time = datetime.now(CST)
 
-    audit = AuditLog(
-        case_id=task.case_id,
-        action="task_cancelled",
-        detail={"task_id": task_id, "tool_name": task.tool_name},
-        operator=operator,
-        ip_address=ip_address,
+    await append_audit_log(
+        db, task.case_id, "task_cancelled",
+        {"task_id": task_id, "tool_name": task.tool_name}, operator, ip_address,
     )
-    db.add(audit)
-    await db.flush()
 
     logger.info(f"任务已取消 | task_id={task_id}, case_id={task.case_id}, tool_name={task.tool_name}")
     return True

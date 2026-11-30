@@ -27,6 +27,9 @@ storage/evidences/*
 storage/reports/*
 storage/temp/*
 storage/incoming/*
+storage/integrity/
+tests/storage/
+.superpowers/
 .jwt_secret
 .pytest_cache/
 .ruff_cache/

@@ -13,3 +13,7 @@ watchdog>=6.0.0
 python-jose[cryptography]>=3.3.0
 passlib[bcrypt]>=1.7.4
 bcrypt>=4.0,<4.1
+gmssl==3.2.2
+rfc3161-client==1.0.9
+asn1crypto==1.5.1
+alembic>=1.14,<2

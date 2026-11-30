@@ -17,8 +17,10 @@ from server.routers.tasks import router as tasks_router
 from server.routers.reports import router as reports_router
 from server.routers.tools import router as tools_router
 from server.routers.auth import router as auth_router
+from server.routers.integrity import router as integrity_router
 
-from server.routers.error_handlers import AppError, app_exception_handler, general_exception_handler
+from server.routers.error_handlers import AppError, app_exception_handler, general_exception_handler, error_response
+from server.integrity.seal import CaseSealedError
 from server.middleware.auth import AuthMiddleware
 
 setup_logging()
@@ -60,6 +62,7 @@ app.add_middleware(
 app.add_middleware(AuthMiddleware)
 
 app.add_exception_handler(AppError, app_exception_handler)
+app.add_exception_handler(CaseSealedError, lambda request, exc: error_response("CASE_SEALED", str(exc), 409))
 app.add_exception_handler(Exception, general_exception_handler)
 
 api_prefix = settings.API_V1_PREFIX
@@ -69,6 +72,7 @@ app.include_router(tasks_router, prefix=api_prefix)
 app.include_router(reports_router, prefix=api_prefix)
 app.include_router(tools_router, prefix=api_prefix)
 app.include_router(auth_router, prefix=api_prefix)
+app.include_router(integrity_router, prefix=api_prefix)
 
 # web/ 目录与 server/ 同级的项目根目录下
 web_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "web")

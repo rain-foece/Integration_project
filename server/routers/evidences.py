@@ -9,7 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel, ConfigDict, Field
 
 from server.models import get_db, Evidence
-from server.models.audit_log import AuditLog
+from server.integrity.chain import append_audit_log
+from server.integrity.seal import ensure_case_writable
 from server.config import settings, get_storage_paths
 from server.utils.hash_utils import compute_sha256, verify_sha256
 from server.utils.path_security import PathSecurityError, resolve_within, sanitize_filename
@@ -82,6 +83,7 @@ async def register_evidence_by_path(
     except PathSecurityError as exc:
         raise AppError(code="PATH_FORBIDDEN", message=str(exc), status_code=403) from exc
 
+    await ensure_case_writable(db, body.case_id)
     file_size = file_path.stat().st_size
     sha256_hash = await compute_sha256(str(file_path))
 
@@ -97,21 +99,17 @@ async def register_evidence_by_path(
     await db.flush()
 
     # 审计日志
-    audit = AuditLog(
-        case_id=body.case_id,
-        action="evidence_registered",
-        detail={
+    await append_audit_log(
+        db, body.case_id, "evidence_registered",
+        {
             "evidence_id": evidence.id,
             "name": body.name,
             "file_path": str(file_path.resolve()),
             "sha256": sha256_hash,
             "file_size": file_size,
         },
-        operator=get_actor(request),
-        ip_address=get_client_ip(request),
+        get_actor(request), get_client_ip(request),
     )
-    db.add(audit)
-    await db.flush()
 
     logger.info(
         f"证据注册成功 case_id={body.case_id} evidence_id={evidence.id} name={body.name} sha256={sha256_hash}"
@@ -148,6 +146,7 @@ async def upload_evidence(
             status_code=413,
         )
 
+    await ensure_case_writable(db, case_id)
     # 保存文件到存储目录
     storage_paths = get_storage_paths()
     evidence_dir = storage_paths["evidence"] / str(case_id)
@@ -191,20 +190,16 @@ async def upload_evidence(
     await db.flush()
 
     # 审计日志
-    audit = AuditLog(
-        case_id=case_id,
-        action="evidence_uploaded",
-        detail={
+    await append_audit_log(
+        db, case_id, "evidence_uploaded",
+        {
             "evidence_id": evidence.id,
             "name": original_name,
             "sha256": sha256_hash,
             "file_size": file_size,
         },
-        operator=get_actor(request),
-        ip_address=get_client_ip(request),
+        get_actor(request), get_client_ip(request),
     )
-    db.add(audit)
-    await db.flush()
 
     logger.info(
         f"证据上传成功 case_id={case_id} evidence_id={evidence.id} name={original_name} sha256={sha256_hash}"
@@ -318,6 +313,7 @@ async def delete_evidence(
     evidence = result.scalar_one_or_none()
     if not evidence:
         raise AppError(code="EVIDENCE_NOT_FOUND", message=f"证据不存在: evidence_id={evidence_id}", status_code=404)
+    await ensure_case_writable(db, evidence.case_id)
 
     # 删除物理文件
     file_path = Path(evidence.file_path)
@@ -325,14 +321,11 @@ async def delete_evidence(
         file_path.unlink()
 
     # 审计日志
-    audit = AuditLog(
-        case_id=evidence.case_id,
-        action="evidence_deleted",
-        detail={"evidence_id": evidence_id, "name": evidence.name},
-        operator=get_actor(request),
-        ip_address=get_client_ip(request),
+    await append_audit_log(
+        db, evidence.case_id, "evidence_deleted",
+        {"evidence_id": evidence_id, "name": evidence.name},
+        get_actor(request), get_client_ip(request),
     )
-    db.add(audit)
 
     await db.delete(evidence)
     await db.flush()

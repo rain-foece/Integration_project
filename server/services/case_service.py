@@ -9,7 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from server.models.case import Case, CaseStatus
-from server.models.audit_log import AuditLog
+from server.integrity.chain import append_audit_log
+from server.integrity.seal import ensure_case_writable
 from server.services.logging import get_logger
 
 logger = get_logger(__name__)
@@ -39,15 +40,10 @@ async def create_case(
     await db.flush()
 
     # 记录审计日志
-    audit = AuditLog(
-        case_id=case.id,
-        action="case_created",
-        detail={"case_number": case_number, "name": name},
-        operator=operator,
-        ip_address=ip_address,
+    await append_audit_log(
+        db, case.id, "case_created",
+        {"case_number": case_number, "name": name}, operator, ip_address,
     )
-    db.add(audit)
-    await db.flush()
 
     logger.info(f"案件创建成功 | case_id={case.id}, case_number={case_number}")
     return case
@@ -101,6 +97,7 @@ async def update_case(
     case = await get_case(db, case_id)
     if not case:
         return None
+    await ensure_case_writable(db, case_id)
 
     changes = {}
     if name is not None:
@@ -117,15 +114,9 @@ async def update_case(
         case.updated_at = datetime.now(CST)
 
         # 记录审计日志
-        audit = AuditLog(
-            case_id=case.id,
-            action="case_updated",
-            detail={"changes": changes},
-            operator=operator,
-            ip_address=ip_address,
+        await append_audit_log(
+            db, case.id, "case_updated", {"changes": changes}, operator, ip_address,
         )
-        db.add(audit)
-        await db.flush()
 
     logger.info(f"案件更新成功 | case_id={case_id}, changes={changes}")
     return case
@@ -142,17 +133,13 @@ async def delete_case(
     case = case.scalar_one_or_none()
     if not case:
         return False
+    await ensure_case_writable(db, case_id)
 
     # 记录审计日志（在删除前记录）
-    audit = AuditLog(
-        case_id=case_id,
-        action="case_deleted",
-        detail={"case_number": case.case_number, "name": case.name},
-        operator=operator,
-        ip_address=ip_address,
+    await append_audit_log(
+        db, case_id, "case_deleted",
+        {"case_number": case.case_number, "name": case.name}, operator, ip_address,
     )
-    db.add(audit)
-    await db.flush()
 
     await db.delete(case)
     await db.flush()

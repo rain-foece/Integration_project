@@ -253,6 +253,9 @@ tr:hover td { background: rgba(6,182,212,0.03); }
     <a href="#reports" data-page="reports">
       <span class="nav-icon">📄</span> 报告中心
     </a>
+    <a href="#integrity" data-page="integrity">
+      <span class="nav-icon">🔐</span> 证据链
+    </a>
   </div>
   <div class="sidebar-footer">
     v1.0 · 16 工具集成
@@ -316,6 +319,32 @@ tr:hover td { background: rgba(6,182,212,0.03); }
       <p>查看和下载取证分析报告</p>
     </div>
     <div class="table-wrap"><table id="reports-table"><thead><tr><th>ID</th><th>案件</th><th>标题</th><th>创建时间</th><th>操作</th></tr></thead><tbody></tbody></table></div>
+  </div>
+
+  <div id="page-integrity" class="page">
+    <div class="page-header">
+      <h1>证据链与案件封存</h1>
+      <p>查看审计链、Merkle 根、SM2 签名与时间戳状态，导出可离线验证的封存包。</p>
+    </div>
+    <div class="card">
+      <div style="display:flex;gap:0.8rem;align-items:center;flex-wrap:wrap">
+        <select id="integrity-case-select" style="min-width:280px"></select>
+        <button class="btn btn-outline" onclick="loadIntegrity()">刷新状态</button>
+        <button class="btn btn-primary" onclick="sealCurrentCase()">封存案件</button>
+        <button class="btn btn-outline" onclick="downloadPackage()">下载封存包</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3>完整性状态</h3>
+      <table><tbody>
+        <tr><td style="width:180px;color:var(--muted)">封存状态</td><td id="integrity-sealed">-</td></tr>
+        <tr><td style="color:var(--muted)">审计链</td><td id="integrity-chain">-</td></tr>
+        <tr><td style="color:var(--muted)">Merkle 根</td><td id="integrity-root" style="word-break:break-all">-</td></tr>
+        <tr><td style="color:var(--muted)">审计链末端</td><td id="integrity-tip" style="word-break:break-all">-</td></tr>
+        <tr><td style="color:var(--muted)">时间戳状态</td><td id="integrity-timestamp">-</td></tr>
+        <tr><td style="color:var(--muted)">SM2 签名</td><td id="integrity-signature" style="word-break:break-all">-</td></tr>
+      </tbody></table>
+    </div>
   </div>
 
   <div id="page-case-detail" class="page">
@@ -496,6 +525,7 @@ function showPage(page) {
   if (page === 'tools') loadTools();
   if (page === 'tasks') loadTasks();
   if (page === 'reports') loadReports();
+  if (page === 'integrity') loadIntegrityCases();
 }
 
 document.querySelectorAll('.sidebar-nav a').forEach(a => {
@@ -510,6 +540,75 @@ document.querySelectorAll('.tab').forEach(t => {
     document.getElementById('tab-run-tool').style.display = t.dataset.tab === 'run-tool' ? 'block' : 'none';
   });
 });
+
+async function loadIntegrityCases() {
+  try {
+    const data = await api('GET', '/cases?limit=100');
+    const select = document.getElementById('integrity-case-select');
+    select.innerHTML = '<option value="">-- 选择案件 --</option>';
+    for (const c of data.items || []) {
+      const option = document.createElement('option');
+      option.value = String(c.id);
+      option.textContent = c.case_number + ' · ' + c.name;
+      select.appendChild(option);
+    }
+    if (currentCaseId) select.value = String(currentCaseId);
+    if (select.value) await loadIntegrity();
+  } catch (e) { toast('加载案件失败: ' + e.message, 'error'); }
+}
+
+function selectedIntegrityCase() {
+  const id = Number(document.getElementById('integrity-case-select').value);
+  if (!id) { toast('请先选择案件', 'error'); return null; }
+  return id;
+}
+
+async function loadIntegrity() {
+  const id = selectedIntegrityCase();
+  if (!id) return;
+  try {
+    const data = await api('GET', '/cases/' + id + '/integrity');
+    document.getElementById('integrity-sealed').textContent = data.sealed ? '已封存（只读）' : '未封存';
+    document.getElementById('integrity-chain').textContent = data.chain_valid ? '验证通过' : '链异常' + (data.first_broken_seq ? '，seq=' + data.first_broken_seq : '');
+    document.getElementById('integrity-root').textContent = data.merkle_root || '-';
+    document.getElementById('integrity-tip').textContent = data.chain_tip || '-';
+    document.getElementById('integrity-timestamp').textContent = data.timestamp_status === 'local' ? 'local（本地降级，非可信 TSA）' : (data.timestamp_status || '-');
+    document.getElementById('integrity-signature').textContent = data.signature || '-';
+  } catch (e) { toast('加载证据链失败: ' + e.message, 'error'); }
+}
+
+async function sealCurrentCase() {
+  const id = selectedIntegrityCase();
+  if (!id) return;
+  if (!confirm('封存后案件、证据、任务和报告将禁止修改，确定继续？')) return;
+  try {
+    await api('POST', '/cases/' + id + '/seal');
+    toast('案件封存成功', 'success');
+    await loadIntegrity();
+  } catch (e) { toast('封存失败: ' + e.message, 'error'); }
+}
+
+async function downloadPackage() {
+  const id = selectedIntegrityCase();
+  if (!id) return;
+  try {
+    const token = localStorage.getItem('token');
+    const response = await fetch(API + '/cases/' + id + '/package', {
+      headers: token ? { Authorization: 'Bearer ' + token } : {}
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.error?.message || '下载失败');
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'case-' + id + '-sealed.zip';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (e) { toast('下载封存包失败: ' + e.message, 'error'); }
+}
 
 async function loadDashboard() {
   try {

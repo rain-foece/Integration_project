@@ -7,6 +7,7 @@ from server.models.task import Task, TaskStatus
 from server.models.report import Report
 from server.models.audit_log import AuditLog
 from server.models.user import User
+from server.models.case_seal import CaseSeal
 
 __all__ = [
     "Base",
@@ -22,4 +23,5 @@ __all__ = [
     "TaskStatus",
     "Report",
     "AuditLog",
+    "CaseSeal",
 ]

@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from server.models import get_db, TaskStatus
 from server.services import task_service
 from server.routers.error_handlers import AppError
+from server.integrity.seal import CaseSealedError
 from server.middleware.rbac import require_roles
 from server.utils.client_context import get_actor, get_client_ip
 
@@ -71,6 +72,8 @@ async def create_task(
         return _task_to_response(task)
     except ValueError as e:
         raise AppError(code="TASK_CREATE_ERROR", message=str(e), status_code=400)
+    except CaseSealedError as e:
+        raise AppError(code="CASE_SEALED", message=str(e), status_code=409) from e
 
 
 # 获取任务列表（分页）
@@ -118,12 +121,15 @@ async def cancel_task(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    success = await task_service.cancel_task(
-        db=db,
-        task_id=task_id,
-        operator=get_actor(request),
-        ip_address=get_client_ip(request),
-    )
+    try:
+        success = await task_service.cancel_task(
+            db=db,
+            task_id=task_id,
+            operator=get_actor(request),
+            ip_address=get_client_ip(request),
+        )
+    except CaseSealedError as e:
+        raise AppError(code="CASE_SEALED", message=str(e), status_code=409) from e
     if not success:
         raise AppError(
             code="TASK_CANCEL_FAILED",

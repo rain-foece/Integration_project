@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from server.models import get_db, CaseStatus
 from server.services import case_service
 from server.routers.error_handlers import AppError
+from server.integrity.seal import CaseSealedError
 from server.middleware.rbac import require_roles
 from server.utils.client_context import get_actor, get_client_ip
 
@@ -71,6 +72,8 @@ async def create_case(
         return _case_to_response(case)
     except ValueError as e:
         raise AppError(code="CASE_CREATE_ERROR", message=str(e), status_code=400)
+    except CaseSealedError as e:
+        raise AppError(code="CASE_SEALED", message=str(e), status_code=409)
 
 
 # 获取案件列表（分页）
@@ -110,15 +113,18 @@ async def update_case(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    case = await case_service.update_case(
-        db=db,
-        case_id=case_id,
-        name=body.name,
-        description=body.description,
-        status=body.status,
-        operator=get_actor(request),
-        ip_address=get_client_ip(request),
-    )
+    try:
+        case = await case_service.update_case(
+            db=db,
+            case_id=case_id,
+            name=body.name,
+            description=body.description,
+            status=body.status,
+            operator=get_actor(request),
+            ip_address=get_client_ip(request),
+        )
+    except CaseSealedError as e:
+        raise AppError(code="CASE_SEALED", message=str(e), status_code=409) from e
     if not case:
         raise AppError(code="CASE_NOT_FOUND", message=f"案件不存在: case_id={case_id}", status_code=404)
     return _case_to_response(case)
@@ -131,12 +137,15 @@ async def delete_case(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    success = await case_service.delete_case(
-        db=db,
-        case_id=case_id,
-        operator=get_actor(request),
-        ip_address=get_client_ip(request),
-    )
+    try:
+        success = await case_service.delete_case(
+            db=db,
+            case_id=case_id,
+            operator=get_actor(request),
+            ip_address=get_client_ip(request),
+        )
+    except CaseSealedError as e:
+        raise AppError(code="CASE_SEALED", message=str(e), status_code=409) from e
     if not success:
         raise AppError(code="CASE_NOT_FOUND", message=f"案件不存在: case_id={case_id}", status_code=404)
     return {"message": "案件已删除"}

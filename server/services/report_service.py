@@ -1,5 +1,6 @@
 # 报告生成业务逻辑模块 — 支持按工具类型生成格式化 HTML 报告
 
+import copy
 import json
 from typing import Optional
 from pathlib import Path
@@ -8,7 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from server.models.report import Report
 from server.models.case import Case
-from server.models.audit_log import AuditLog
+from server.integrity.chain import append_audit_log
+from server.integrity.seal import ensure_case_writable, get_case_seal
+from server.integrity.templates import render_integrity_fragment
 from server.config import get_storage_paths
 from server.services.logging import get_logger
 
@@ -69,20 +72,16 @@ async def create_report(
     case = case.scalar_one_or_none()
     if not case:
         raise ValueError(f"案件不存在: case_id={case_id}")
+    await ensure_case_writable(db, case_id)
 
     report = Report(case_id=case_id, title=title, content=content or {})
     db.add(report)
     await db.flush()
 
-    audit = AuditLog(
-        case_id=case_id,
-        action="report_created",
-        detail={"report_id": report.id, "title": title},
-        operator=operator,
-        ip_address=ip_address,
+    await append_audit_log(
+        db, case_id, "report_created",
+        {"report_id": report.id, "title": title}, operator, ip_address,
     )
-    db.add(audit)
-    await db.flush()
 
     logger.info(f"报告创建成功 | case_id={case_id}, report_id={report.id}, title={title}")
     return report
@@ -125,15 +124,28 @@ async def generate_report_html(
     report_dir = storage_paths["report"] / str(report.case_id)
     report_dir.mkdir(parents=True, exist_ok=True)
 
-    html_content = _build_html_report(report)
+    case = (await db.execute(select(Case).where(Case.id == report.case_id))).scalar_one()
+    seal = await get_case_seal(db, report.case_id)
+    integrity_html = ""
+    if seal is not None:
+        integrity_html = render_integrity_fragment({
+            "case_number": case.case_number, "case_name": case.name,
+            "merkle_root": seal.merkle_root, "chain_tip": seal.chain_tip,
+            "signature": seal.signature, "timestamp_status": seal.timestamp_status,
+            "timestamp_serial": seal.timestamp_serial, "timestamp_time": seal.timestamp_time,
+            "sealed_at": seal.sealed_at.isoformat(), "sealed_by": seal.sealed_by,
+        })
+    html_content = _build_html_report(report, integrity_html)
     html_path = report_dir / f"report_{report.id}.html"
     html_path.write_text(html_content, encoding="utf-8")
 
-    report.html_path = str(html_path)
-    await db.flush()
+    result = copy.copy(report) if seal is not None else report
+    result.html_path = str(html_path)
+    if seal is None:
+        await db.flush()
 
     logger.info(f"HTML 报告生成成功 | case_id={report.case_id}, report_id={report.id}")
-    return report
+    return result
 
 
 async def generate_report_pdf(
@@ -150,13 +162,15 @@ async def generate_report_pdf(
     storage_paths = get_storage_paths()
     report_dir = storage_paths["report"] / str(report.case_id)
     pdf_path = report_dir / f"report_{report.id}.pdf"
-    report.pdf_path = str(pdf_path)
-    await db.flush()
-    return report
+    result = copy.copy(report) if await get_case_seal(db, report.case_id) else report
+    result.pdf_path = str(pdf_path)
+    if result is report:
+        await db.flush()
+    return result
 
 
 # 构建格式化的 HTML 取证报告，根据报告内容中的 tool_name 自动选择对应的格式化模板
-def _build_html_report(report: Report) -> str:
+def _build_html_report(report: Report, integrity_html: str = "") -> str:
     content = report.content or {}
     tool_name = content.get("tool_name", "unknown")
     result = content.get("result", {})
@@ -240,6 +254,7 @@ td.val {{ word-break: break-all; font-family: 'Consolas', 'Courier New', monospa
   </div>
 </div>
 {sections_html}
+{integrity_html}
 <div class="footer">
   由电子数据取证工具集成系统自动生成 · Forensics Tool Integration Platform v1.0
 </div>

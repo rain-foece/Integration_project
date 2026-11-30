@@ -75,6 +75,9 @@ class Settings(BaseSettings):
     JWT_EXPIRE_HOURS: int = 24
     TRUST_PROXY_HEADERS: bool = False
     TRUSTED_PROXY_COUNT: int = Field(default=1, ge=1, le=10)
+    TSA_URL: str = ""
+    TSA_TIMEOUT: float = Field(default=5.0, ge=0.1, le=60)
+    TSA_CA_CERT: str = ""
 
     @field_validator("JWT_SECRET")
     @classmethod

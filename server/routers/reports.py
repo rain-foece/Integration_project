@@ -9,6 +9,7 @@ from pathlib import Path
 from server.models import get_db
 from server.services import report_service
 from server.routers.error_handlers import AppError
+from server.integrity.seal import CaseSealedError
 from server.middleware.rbac import require_roles
 from server.utils.client_context import get_actor, get_client_ip
 
@@ -66,6 +67,8 @@ async def create_report(
         return _report_to_response(report)
     except ValueError as e:
         raise AppError(code="REPORT_CREATE_ERROR", message=str(e), status_code=400)
+    except CaseSealedError as e:
+        raise AppError(code="CASE_SEALED", message=str(e), status_code=409) from e
 
 
 # 获取报告列表（分页）
