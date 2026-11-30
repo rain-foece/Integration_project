@@ -1,10 +1,16 @@
 # 案件（Case）数据模型
 
 from datetime import datetime
+from typing import TYPE_CHECKING
 from sqlalchemy import String, DateTime, func, Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from server.models.database import Base
 import enum
+
+if TYPE_CHECKING:
+    from server.models.evidence import Evidence
+    from server.models.report import Report
+    from server.models.task import Task
 
 
 # 案件状态枚举

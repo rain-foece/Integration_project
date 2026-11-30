@@ -8,8 +8,8 @@
 
 | 模式 | RUN_MODE | 认证 | 适用场景 |
 |------|----------|------|----------|
-| 桌面版 | `desktop` | 无需认证 | 本地 Windows 使用 |
-| 网页版 | `web` | JWT 登录 | 公网部署 |
+| 桌面版 | `desktop` | JWT 登录，启动器生成本地密钥 | 本地 Windows 使用 |
+| 网页版 | `web` | JWT 登录，部署方提供强密钥 | 团队或公网部署 |
 
 ## 你需要做的事（按顺序）
 
@@ -90,22 +90,24 @@ sudo certbot --nginx -d 你的域名
 ## 快速测试（不需要域名的本地测试）
 
 ```bash
-# 切换到 web 模式启动
-set RUN_MODE=web
-set JWT_SECRET=test-secret-key
-C:\Python314\python.exe -m uvicorn server.main:app --host 0.0.0.0 --port 8000
+# 切换到 web 模式启动（PowerShell）
+$env:RUN_MODE="web"
+$env:JWT_SECRET="replace-with-a-random-secret-of-at-least-32-characters"
+python -m uvicorn server.main:app --host 127.0.0.1 --port 8000
 ```
 
-然后用浏览器访问 `http://localhost:8000/login.html` 注册账号后使用。
+然后用浏览器访问 `http://localhost:8000/login.html`。首次使用先运行 `python -m server.cli --username admin` 创建管理员；账号不能通过公开注册接口创建。
 
 ## 环境变量说明
 
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
-| `RUN_MODE` | `desktop` | 运行模式：`desktop` 或 `web` |
-| `JWT_SECRET` | 见 config.py | JWT 签名密钥，生产环境必须修改 |
+| `RUN_MODE` | `web` | 运行模式：`desktop` 或 `web` |
+| `JWT_SECRET` | 无默认值 | JWT 签名密钥，至少 32 字符；启动器可为本地运行生成持久密钥 |
 | `JWT_ALGORITHM` | `HS256` | JWT 签名算法 |
 | `JWT_EXPIRE_HOURS` | `24` | 登录过期时间（小时） |
+| `TRUST_PROXY_HEADERS` | `false` | 是否信任代理转发头，仅在反向代理正确覆盖该头时开启 |
+| `TRUSTED_PROXY_COUNT` | `1` | 从右侧开始的受信任代理层数 |
 | `LOG_LEVEL` | `INFO` | 日志级别 |
 
 ## 注意事项

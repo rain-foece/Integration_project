@@ -7,6 +7,7 @@ import re
 import time
 
 from server.adapters.base_adapter import BaseToolAdapter, ToolResult
+from server.adapters.param_schema import path_in_allowed_roots, valid_timeout, validate_param_keys
 
 # 支持的 Volatility 3 插件
 _SUPPORTED_PLUGINS = {
@@ -68,16 +69,19 @@ class VolatilityAdapter(BaseToolAdapter):
 
     def validate_input(self, params: dict) -> bool:
         command = params.get("command", "run")
-        if command == "list":
-            return True
-        if command == "info":
-            return "memory_dump" in params
-        if command == "run":
-            if "memory_dump" not in params:
+        allowed = {"command", "memory_dump", "plugin", "json_output"}
+        if command not in {"list", "info", "run"}:
+            return False
+        if not validate_param_keys(params, allowed) or not valid_timeout(params):
+            return False
+        if "json_output" in params and not isinstance(params["json_output"], bool):
+            return False
+        if command in {"info", "run"}:
+            if not path_in_allowed_roots(params.get("memory_dump", "")):
                 return False
-            plugin = params.get("plugin", "")
-            return plugin in _SUPPORTED_PLUGINS
-        return False
+        if command == "run":
+            return params.get("plugin") in _SUPPORTED_PLUGINS
+        return True
 
     def _build_command(self, params: dict) -> list[str]:
         memory_dump = params.get("memory_dump", "")
@@ -95,11 +99,7 @@ class VolatilityAdapter(BaseToolAdapter):
         elif command == "run":
             plugin = params["plugin"]
             cmd.extend(["-f", memory_dump, plugin])
-            # 添加额外参数
-            extra_args = params.get("extra_args", [])
-            if extra_args:
-                cmd.extend(extra_args)
-            # JSON 输出
+            # JSON 输出由服务端控制，禁止调用方注入任意工具参数
             if params.get("json_output", True):
                 cmd.extend(["--output", "json"])
 

@@ -3,14 +3,20 @@
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from pathlib import Path
 
 from server.models import get_db
 from server.services import report_service
 from server.routers.error_handlers import AppError
+from server.middleware.rbac import require_roles
+from server.utils.client_context import get_actor, get_client_ip
 
-router = APIRouter(prefix="/reports", tags=["报告管理"])
+router = APIRouter(
+    prefix="/reports",
+    tags=["报告管理"],
+    dependencies=[Depends(require_roles("admin", "analyst", "viewer"))],
+)
 
 
 # 创建报告请求
@@ -30,8 +36,7 @@ class ReportResponse(BaseModel):
     pdf_path: str | None
     created_at: str
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # 报告列表响应
@@ -43,7 +48,7 @@ class ReportListResponse(BaseModel):
 
 
 # 创建报告
-@router.post("", response_model=ReportResponse, status_code=201)
+@router.post("", response_model=ReportResponse, status_code=201, dependencies=[Depends(require_roles("admin", "analyst"))])
 async def create_report(
     body: ReportCreateRequest,
     request: Request,
@@ -55,8 +60,8 @@ async def create_report(
             case_id=body.case_id,
             title=body.title,
             content=body.content,
-            operator=_get_client_ip(request),
-            ip_address=_get_client_ip(request),
+            operator=get_actor(request),
+            ip_address=get_client_ip(request),
         )
         return _report_to_response(report)
     except ValueError as e:
@@ -95,7 +100,7 @@ async def get_report(
 
 
 # 为报告生成 HTML 文件
-@router.post("/{report_id}/generate-html")
+@router.post("/{report_id}/generate-html", dependencies=[Depends(require_roles("admin", "analyst"))])
 async def generate_html_report(
     report_id: int,
     db: AsyncSession = Depends(get_db),
@@ -107,7 +112,7 @@ async def generate_html_report(
 
 
 # 为报告生成 PDF 文件
-@router.post("/{report_id}/generate-pdf")
+@router.post("/{report_id}/generate-pdf", dependencies=[Depends(require_roles("admin", "analyst"))])
 async def generate_pdf_report(
     report_id: int,
     db: AsyncSession = Depends(get_db),
@@ -177,10 +182,3 @@ def _report_to_response(report) -> ReportResponse:
         pdf_path=report.pdf_path,
         created_at=report.created_at.isoformat() if report.created_at else "",
     )
-
-
-def _get_client_ip(request: Request) -> str:
-    forwarded = request.headers.get("X-Forwarded-For")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"

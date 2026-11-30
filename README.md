@@ -17,7 +17,7 @@
 
 | 层级 | 技术 |
 |------|------|
-| 后端 | Python 3.14 + FastAPI + SQLAlchemy 2.0 (异步) + SQLite |
+| 后端 | Python 3.12+ + FastAPI + SQLAlchemy 2.0 (异步) + SQLite |
 | 前端 | 单文件 HTML/CSS/JS，无需 npm |
 | 桌面窗口 | pywebview (Edge WebView2) |
 | 打包 | PyInstaller |
@@ -97,7 +97,25 @@ forensics-platform/
 双击 launcher/start.bat
 ```
 
-系统会自动检测运行环境，优先使用桌面版，回退到浏览器模式。
+系统会自动检测运行环境，优先使用桌面版，回退到浏览器模式。启动器会在项目根目录生成 `.jwt_secret`，请勿提交或分享该文件。
+
+### 首次使用
+
+启动服务后，在另一个终端创建管理员账号（密码至少 12 个字符）：
+
+```bash
+python -m server.cli --username admin
+```
+
+随后访问 `http://127.0.0.1:8000/login.html` 登录。普通账号由管理员按角色创建，不提供公开注册。
+
+### 开发验证
+
+```bash
+python -m pip install -r system/requirements.txt -r system/requirements-dev.txt
+python -m pytest
+python -m ruff check --select E9,F63,F7,F82 server tests launcher
+```
 
 ### 方式二：命令行启动
 

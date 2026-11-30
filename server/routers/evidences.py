@@ -1,22 +1,29 @@
 # 证据上传/下载/哈希校验路由
 
+import hashlib
 import os
 from pathlib import Path
 from fastapi import APIRouter, Depends, UploadFile, File, Query, Request
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from server.models import get_db, Evidence
 from server.models.audit_log import AuditLog
 from server.config import settings, get_storage_paths
 from server.utils.hash_utils import compute_sha256, verify_sha256
+from server.utils.path_security import PathSecurityError, resolve_within, sanitize_filename
+from server.utils.client_context import get_actor, get_client_ip
+from server.middleware.rbac import require_roles
 from server.routers.error_handlers import AppError
 from server.services.logging import get_logger
 
 logger = get_logger(__name__)
 
-router = APIRouter(prefix="/evidences", tags=["证据管理"])
+router = APIRouter(
+    prefix="/evidences", tags=["证据管理"],
+    dependencies=[Depends(require_roles("admin", "analyst", "viewer"))],
+)
 
 
 # 证据响应
@@ -30,8 +37,7 @@ class EvidenceResponse(BaseModel):
     file_size: int
     created_at: str
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # 证据列表响应
@@ -64,21 +70,19 @@ class EvidenceCreateRequest(BaseModel):
 
 
 # 通过本地路径注册证据（适合大文件取证场景，无需HTTP上传），系统会自动计算文件的 SHA-256 哈希值并记录文件大小
-@router.post("", response_model=EvidenceResponse, status_code=201)
+@router.post("", response_model=EvidenceResponse, status_code=201, dependencies=[Depends(require_roles("admin", "analyst"))])
 async def register_evidence_by_path(
     body: EvidenceCreateRequest,
     request: Request = None,
     db: AsyncSession = Depends(get_db),
 ):
-    file_path = Path(body.file_path)
-    if not file_path.exists():
-        raise AppError(code="FILE_NOT_FOUND", message=f"文件不存在: {body.file_path}", status_code=400)
-    if not file_path.is_file():
-        raise AppError(code="NOT_A_FILE", message=f"路径不是文件: {body.file_path}", status_code=400)
+    storage_paths = get_storage_paths()
+    try:
+        file_path = resolve_within(body.file_path, storage_paths["incoming"])
+    except PathSecurityError as exc:
+        raise AppError(code="PATH_FORBIDDEN", message=str(exc), status_code=403) from exc
 
     file_size = file_path.stat().st_size
-
-    # 计算 SHA-256
     sha256_hash = await compute_sha256(str(file_path))
 
     evidence = Evidence(
@@ -103,8 +107,8 @@ async def register_evidence_by_path(
             "sha256": sha256_hash,
             "file_size": file_size,
         },
-        operator=_get_client_ip(request),
-        ip_address=_get_client_ip(request),
+        operator=get_actor(request),
+        ip_address=get_client_ip(request),
     )
     db.add(audit)
     await db.flush()
@@ -117,7 +121,7 @@ async def register_evidence_by_path(
 
 
 # 上传证据文件并自动计算 SHA-256 哈希值，文件将保存到配置的存储目录中
-@router.post("/upload", response_model=EvidenceResponse, status_code=201)
+@router.post("/upload", response_model=EvidenceResponse, status_code=201, dependencies=[Depends(require_roles("admin", "analyst"))])
 async def upload_evidence(
     case_id: int = Query(...),
     file: UploadFile = File(...),
@@ -149,18 +153,30 @@ async def upload_evidence(
     evidence_dir = storage_paths["evidence"] / str(case_id)
     evidence_dir.mkdir(parents=True, exist_ok=True)
 
-    # 生成唯一文件名（防止覆盖）
-    original_name = file.filename
+    # 生成唯一文件名（防止覆盖），原始文件名仅用于展示
+    original_name = sanitize_filename(file.filename)
     safe_name = f"{os.urandom(8).hex()}_{original_name}"
     file_path = evidence_dir / safe_name
 
-    # 写入文件
-    content = await file.read()
-    file_path.write_bytes(content)
-    file_size = len(content)
+    sha256 = hashlib.sha256()
+    file_size = 0
+    try:
+        with file_path.open("wb") as target:
+            while chunk := await file.read(1024 * 1024):
+                file_size += len(chunk)
+                if file_size > settings.MAX_UPLOAD_SIZE:
+                    raise AppError(
+                        code="FILE_TOO_LARGE",
+                        message=f"文件大小超过限制: {settings.MAX_UPLOAD_SIZE} bytes",
+                        status_code=413,
+                    )
+                sha256.update(chunk)
+                target.write(chunk)
+    except Exception:
+        file_path.unlink(missing_ok=True)
+        raise
 
-    # 计算 SHA-256
-    sha256_hash = await compute_sha256(str(file_path))
+    sha256_hash = sha256.hexdigest()
 
     # 创建证据记录
     evidence = Evidence(
@@ -184,8 +200,8 @@ async def upload_evidence(
             "sha256": sha256_hash,
             "file_size": file_size,
         },
-        operator=_get_client_ip(request),
-        ip_address=_get_client_ip(request),
+        operator=get_actor(request),
+        ip_address=get_client_ip(request),
     )
     db.add(audit)
     await db.flush()
@@ -291,7 +307,7 @@ async def verify_evidence_hash(
 
 
 # 删除证据记录及其文件
-@router.delete("/{evidence_id}")
+@router.delete("/{evidence_id}", dependencies=[Depends(require_roles("admin"))])
 async def delete_evidence(
     evidence_id: int,
     request: Request,
@@ -313,8 +329,8 @@ async def delete_evidence(
         case_id=evidence.case_id,
         action="evidence_deleted",
         detail={"evidence_id": evidence_id, "name": evidence.name},
-        operator=_get_client_ip(request),
-        ip_address=_get_client_ip(request),
+        operator=get_actor(request),
+        ip_address=get_client_ip(request),
     )
     db.add(audit)
 
@@ -336,10 +352,3 @@ def _evidence_to_response(evidence: Evidence) -> EvidenceResponse:
         file_size=evidence.file_size,
         created_at=evidence.created_at.isoformat() if evidence.created_at else "",
     )
-
-
-def _get_client_ip(request: Request) -> str:
-    forwarded = request.headers.get("X-Forwarded-For")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"

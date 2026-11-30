@@ -28,6 +28,7 @@ hiddenimports = [
     "webview.js",
     "webview.util",
     "clr",
+    "launcher.bootstrap",
     "server",
     "server.main",
     "server.config",

@@ -22,7 +22,7 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 def create_token(data: dict) -> str:
     to_encode = data.copy()
-    expire = datetime.datetime.utcnow() + datetime.timedelta(hours=settings.JWT_EXPIRE_HOURS)
+    expire = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=settings.JWT_EXPIRE_HOURS)
     to_encode.update({"exp": expire})
     return jwt.encode(to_encode, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
 
@@ -34,7 +34,9 @@ def decode_token(token: str) -> dict | None:
         return None
 
 
-async def register_user(db: AsyncSession, username: str, password: str, email: str = None) -> User:
+async def register_user(db: AsyncSession, username: str, password: str, email: str = None, role: str = "viewer") -> User:
+    if role not in {"viewer", "analyst", "admin"}:
+        raise ValueError("无效的用户角色")
     result = await db.execute(select(User).where(User.username == username))
     if result.scalar_one_or_none():
         raise ValueError(f"用户名 {username} 已存在")
@@ -42,6 +44,7 @@ async def register_user(db: AsyncSession, username: str, password: str, email: s
         username=username,
         email=email,
         password_hash=hash_password(password),
+        role=role,
     )
     db.add(user)
     await db.flush()

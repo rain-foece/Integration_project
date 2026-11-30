@@ -2,13 +2,19 @@
 
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from server.models import get_db, CaseStatus
 from server.services import case_service
-from server.routers.error_handlers import AppError, error_response
+from server.routers.error_handlers import AppError
+from server.middleware.rbac import require_roles
+from server.utils.client_context import get_actor, get_client_ip
 
-router = APIRouter(prefix="/cases", tags=["案件管理"])
+router = APIRouter(
+    prefix="/cases",
+    tags=["案件管理"],
+    dependencies=[Depends(require_roles("admin", "analyst", "viewer"))],
+)
 
 
 # 创建案件请求
@@ -35,8 +41,7 @@ class CaseResponse(BaseModel):
     created_at: str
     updated_at: str
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # 案件列表响应
@@ -48,7 +53,7 @@ class CaseListResponse(BaseModel):
 
 
 # 创建新案件
-@router.post("", response_model=CaseResponse, status_code=201)
+@router.post("", response_model=CaseResponse, status_code=201, dependencies=[Depends(require_roles("admin", "analyst"))])
 async def create_case(
     body: CaseCreateRequest,
     request: Request,
@@ -60,8 +65,8 @@ async def create_case(
             case_number=body.case_number,
             name=body.name,
             description=body.description,
-            operator=_get_client_ip(request),
-            ip_address=_get_client_ip(request),
+            operator=get_actor(request),
+            ip_address=get_client_ip(request),
         )
         return _case_to_response(case)
     except ValueError as e:
@@ -98,7 +103,7 @@ async def get_case(
 
 
 # 更新案件信息
-@router.patch("/{case_id}", response_model=CaseResponse)
+@router.patch("/{case_id}", response_model=CaseResponse, dependencies=[Depends(require_roles("admin", "analyst"))])
 async def update_case(
     case_id: int,
     body: CaseUpdateRequest,
@@ -111,8 +116,8 @@ async def update_case(
         name=body.name,
         description=body.description,
         status=body.status,
-        operator=_get_client_ip(request),
-        ip_address=_get_client_ip(request),
+        operator=get_actor(request),
+        ip_address=get_client_ip(request),
     )
     if not case:
         raise AppError(code="CASE_NOT_FOUND", message=f"案件不存在: case_id={case_id}", status_code=404)
@@ -120,7 +125,7 @@ async def update_case(
 
 
 # 删除案件（级联删除关联数据）
-@router.delete("/{case_id}")
+@router.delete("/{case_id}", dependencies=[Depends(require_roles("admin"))])
 async def delete_case(
     case_id: int,
     request: Request,
@@ -129,8 +134,8 @@ async def delete_case(
     success = await case_service.delete_case(
         db=db,
         case_id=case_id,
-        operator=_get_client_ip(request),
-        ip_address=_get_client_ip(request),
+        operator=get_actor(request),
+        ip_address=get_client_ip(request),
     )
     if not success:
         raise AppError(code="CASE_NOT_FOUND", message=f"案件不存在: case_id={case_id}", status_code=404)
@@ -148,11 +153,3 @@ def _case_to_response(case) -> CaseResponse:
         created_at=case.created_at.isoformat() if case.created_at else "",
         updated_at=case.updated_at.isoformat() if case.updated_at else "",
     )
-
-
-# 获取客户端 IP 地址
-def _get_client_ip(request: Request) -> str:
-    forwarded = request.headers.get("X-Forwarded-For")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"

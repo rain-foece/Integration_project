@@ -1,9 +1,14 @@
 # 证据（Evidence）数据模型
 
 from datetime import datetime
+from typing import TYPE_CHECKING
 from sqlalchemy import String, DateTime, BigInteger, ForeignKey, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from server.models.database import Base
+
+if TYPE_CHECKING:
+    from server.models.case import Case
+    from server.models.task import Task
 
 
 class Evidence(Base):

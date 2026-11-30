@@ -26,6 +26,12 @@ Thumbs.db
 storage/evidences/*
 storage/reports/*
 storage/temp/*
+storage/incoming/*
+.jwt_secret
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 !storage/evidences/.gitkeep
 !storage/reports/.gitkeep
 !storage/temp/.gitkeep

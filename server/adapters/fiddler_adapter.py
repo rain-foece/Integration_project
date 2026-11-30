@@ -6,6 +6,7 @@ import os
 import time
 
 from server.adapters.base_adapter import BaseToolAdapter, ToolResult
+from server.adapters.param_schema import path_in_allowed_roots, safe_script_path, valid_timeout, validate_param_keys
 
 
 # Fiddler SAZ 会话分析适配器，支持 export/extract/analyze。
@@ -38,10 +39,14 @@ class FiddlerAdapter(BaseToolAdapter):
             self._execaction_path = None
 
     def validate_input(self, params: dict) -> bool:
-        if "saz_file" not in params:
-            return False
         command = params.get("command", "export")
-        return command in ("export", "extract", "analyze")
+        if command not in {"export", "extract", "analyze"}:
+            return False
+        if not validate_param_keys(params, {"command", "saz_file", "output_dir"}) or not valid_timeout(params):
+            return False
+        if not safe_script_path(params.get("saz_file", "")):
+            return False
+        return "output_dir" not in params or path_in_allowed_roots(params["output_dir"], directory=True)
 
     def _build_command(self, params: dict) -> list[str]:
         command = params.get("command", "export")

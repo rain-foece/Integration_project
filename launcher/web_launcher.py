@@ -17,7 +17,9 @@ sys.path.insert(0, str(_ROOT_DIR))
 
 def main():
     import socket
+    from launcher.bootstrap import ensure_local_secret
 
+    ensure_local_secret(_ROOT_DIR)
     port = 8000
     no_browser = False
     args = sys.argv[1:]

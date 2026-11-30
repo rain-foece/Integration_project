@@ -4,26 +4,19 @@ from fastapi import Request, HTTPException
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from server.config import settings
 from server.services.auth_service import decode_token
 
 
 class AuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        # 桌面模式跳过认证
-        if settings.RUN_MODE == "desktop":
-            return await call_next(request)
-
-        # 公开路径无需认证
-        public_paths = ["/api/v1/auth/", "/health", "/static/", "/login.html"]
         path = request.url.path
-        if request.method == "GET" and path == "/":
+        public_paths = {"/health", "/", "/login.html", "/docs", "/redoc", "/openapi.json"}
+        if request.method == "GET" and path in public_paths:
             return await call_next(request)
-        for prefix in public_paths:
-            if path.startswith(prefix):
-                return await call_next(request)
 
-        # 需要认证的 API 路径
+        if path == "/api/v1/auth/login" and request.method == "POST":
+            return await call_next(request)
+
         auth_header = request.headers.get("Authorization", "")
         if not auth_header.startswith("Bearer "):
             return JSONResponse(
@@ -31,15 +24,20 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 content={"error": {"code": "UNAUTHORIZED", "message": "请先登录"}},
             )
 
-        token = auth_header[7:]
-        payload = decode_token(token)
-        if payload is None:
+        payload = decode_token(auth_header[7:])
+        if payload is None or not payload.get("sub") or not payload.get("username"):
             return JSONResponse(
                 status_code=401,
-                content={"error": {"code": "TOKEN_EXPIRED", "message": "登录已过期，请重新登录"}},
+                content={"error": {"code": "TOKEN_INVALID", "message": "登录已过期，请重新登录"}},
             )
 
-        request.state.user_id = int(payload["sub"])
-        request.state.username = payload.get("username", "")
-        request.state.role = payload.get("role", "analyst")
+        try:
+            request.state.user_id = int(payload["sub"])
+        except (TypeError, ValueError):
+            return JSONResponse(
+                status_code=401,
+                content={"error": {"code": "TOKEN_INVALID", "message": "登录凭证无效"}},
+            )
+        request.state.username = payload["username"]
+        request.state.role = payload.get("role", "")
         return await call_next(request)

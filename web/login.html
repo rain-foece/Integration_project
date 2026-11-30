@@ -55,10 +55,6 @@ body {
     <p class="subtitle" id="pageSubtitle">电子数据取证工具集成系统</p>
     <div class="error-msg" id="errorMsg"></div>
     <form id="authForm">
-      <div class="form-group" id="emailGroup" style="display:none">
-        <label for="email">邮箱（选填）</label>
-        <input type="email" id="email" placeholder="your@email.com">
-      </div>
       <div class="form-group">
         <label for="username">用户名</label>
         <input type="text" id="username" required placeholder="请输入用户名">
@@ -69,15 +65,12 @@ body {
       </div>
       <button type="submit" class="btn btn-primary" id="submitBtn">登 录</button>
     </form>
-    <p class="toggle-link">
-      <span id="toggleText">没有账号？</span> <a id="toggleLink" href="#">去注册</a>
-    </p>
+    <p class="toggle-link">账号由管理员创建，如需开通请联系管理员。</p>
   </div>
   <div class="footer">Forensics Platform v3.0</div>
 </div>
 
 <script>
-let isLogin = true;
 const apiBase = '/api/v1';
 
 function showError(msg) {
@@ -87,35 +80,21 @@ function showError(msg) {
   setTimeout(() => el.classList.remove('show'), 5000);
 }
 
-document.getElementById('toggleLink').addEventListener('click', function(e) {
-  e.preventDefault();
-  isLogin = !isLogin;
-  document.getElementById('pageTitle').textContent = isLogin ? '登录' : '注册';
-  document.getElementById('submitBtn').textContent = isLogin ? '登 录' : '注 册';
-  document.getElementById('toggleText').textContent = isLogin ? '没有账号？' : '已有账号？';
-  document.getElementById('toggleLink').textContent = isLogin ? '去注册' : '去登录';
-  document.getElementById('emailGroup').style.display = isLogin ? 'none' : 'block';
-});
-
 document.getElementById('authForm').addEventListener('submit', async function(e) {
   e.preventDefault();
   const username = document.getElementById('username').value.trim();
   const password = document.getElementById('password').value;
-  const email = document.getElementById('email').value.trim() || undefined;
 
   if (!username || !password) {
     showError('请填写用户名和密码');
     return;
   }
 
-  const endpoint = isLogin ? '/auth/login' : '/auth/register';
-  const body = isLogin ? { username, password } : { username, password, email };
-
   try {
-    const resp = await fetch(apiBase + endpoint, {
+    const resp = await fetch(apiBase + '/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ username, password }),
     });
     const data = await resp.json();
     if (!resp.ok) {

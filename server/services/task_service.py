@@ -1,4 +1,4 @@
-# 任务编排与调度业务逻辑模块，使用 asyncio 后台任务直接执行工具适配器，不依赖 Celery/Redis
+# 任务编排与调度业务逻辑模块，使用 asyncio 后台任务直接执行工具适配器
 
 import asyncio
 import json
@@ -82,7 +82,7 @@ async def create_task(
 
     # 启动 asyncio 后台任务执行
     asyncio_task = asyncio.create_task(
-        _execute_task(db, task, evidence_path, params or {})
+        _execute_task(task, evidence_path, params or {})
     )
     _running_tasks[task.id] = asyncio_task
 
@@ -91,7 +91,6 @@ async def create_task(
 
 # 后台执行取证任务，更新状态和进度
 async def _execute_task(
-    original_db: AsyncSession,
     task: Task,
     evidence_path: str | None,
     params: dict,
@@ -208,7 +207,6 @@ async def update_task_status(
     status: TaskStatus,
     result_path: str | None = None,
     error_message: str | None = None,
-    celery_task_id: str | None = None,
 ) -> Task | None:
     task = await get_task(db, task_id)
     if not task:
@@ -218,11 +216,10 @@ async def update_task_status(
         task.result_path = result_path
     if error_message is not None:
         task.error_message = error_message
-    if celery_task_id is not None:
-        task.celery_task_id = celery_task_id
+
     if status == TaskStatus.RUNNING:
         task.start_time = datetime.now(CST)
-    elif status in (TaskStatus.COMPLETED, TaskStatus.FAILED):
+    elif status in (TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED):
         task.end_time = datetime.now(CST)
     await db.flush()
     logger.info(f"任务状态更新 | task_id={task_id}, status={status.value}, tool_name={task.tool_name}")
@@ -246,7 +243,7 @@ async def cancel_task(
     if asyncio_task and not asyncio_task.done():
         asyncio_task.cancel()
 
-    task.status = TaskStatus.FAILED
+    task.status = TaskStatus.CANCELLED
     task.error_message = "任务已被用户取消"
     task.progress = 0
     task.end_time = datetime.now(CST)

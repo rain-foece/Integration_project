@@ -1,9 +1,13 @@
 # 工具列表/能力查询路由
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from server.adapters import list_registered_adapters
+from server.middleware.rbac import require_roles
 
-router = APIRouter(prefix="/tools", tags=["工具管理"])
+router = APIRouter(
+    prefix="/tools", tags=["工具管理"],
+    dependencies=[Depends(require_roles("admin", "analyst", "viewer"))],
+)
 
 
 # 获取所有已注册的工具适配器列表及其元信息

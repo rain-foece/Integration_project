@@ -2,9 +2,15 @@
 
 import asyncio
 import os
+import re
 import time
 
 from server.adapters.base_adapter import BaseToolAdapter, ToolResult
+from server.adapters.param_schema import path_in_allowed_roots, valid_timeout, validate_param_keys
+
+
+def safe_disk_identifier(value: str) -> bool:
+    return isinstance(value, str) and bool(re.fullmatch(r"(?:/[A-Za-z0-9_.-]+|[A-Za-z]:\\?[A-Za-z0-9_.-]+)", value))
 
 
 # PhotoRec/TestDisk 文件恢复适配器，支持 recover/analyze/list_files。
@@ -39,13 +45,25 @@ class TestDiskAdapter(BaseToolAdapter):
 
     def validate_input(self, params: dict) -> bool:
         command = params.get("command", "recover")
+        allowed = {"command", "image_file", "output_dir", "file_types", "disk", "log_file"}
+        if command not in {"recover", "analyze", "list_files"}:
+            return False
+        if not validate_param_keys(params, allowed) or not valid_timeout(params):
+            return False
         if command == "recover":
-            return "image_file" in params and "output_dir" in params
+            if not path_in_allowed_roots(params.get("image_file", "")):
+                return False
+            if not path_in_allowed_roots(params.get("output_dir", ""), directory=True):
+                return False
+            file_types = params.get("file_types", "all")
+            if file_types != "all" and not re.fullmatch(r"[a-z0-9]+(?:,[a-z0-9]+)*", file_types):
+                return False
         if command == "analyze":
-            return "disk" in params
-        if command == "list_files":
-            return True
-        return False
+            if not safe_disk_identifier(params.get("disk", "")):
+                return False
+            if "log_file" in params and not path_in_allowed_roots(params["log_file"]):
+                return False
+        return True
 
     def _build_command(self, params: dict) -> list[str]:
         command = params.get("command", "recover")

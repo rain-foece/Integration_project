@@ -87,6 +87,9 @@ def _start_server(port: int):
 
 
 def main():
+    from launcher.bootstrap import ensure_local_secret
+
+    ensure_local_secret(_ROOT_DIR)
     port = _find_free_port(8000)
     args = sys.argv[1:]
     i = 0

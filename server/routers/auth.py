@@ -1,5 +1,7 @@
 # 用户认证路由：注册、登录
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,6 +10,7 @@ from server.models import get_db
 from server.services.auth_service import register_user, authenticate_user, create_token
 from server.routers.error_handlers import AppError
 from server.services.logging import get_logger
+from server.middleware.rbac import require_roles
 
 logger = get_logger(__name__)
 router = APIRouter(prefix="/auth", tags=["认证"])
@@ -17,6 +20,7 @@ class RegisterRequest(BaseModel):
     username: str = Field(..., min_length=3, max_length=64)
     password: str = Field(..., min_length=6, max_length=128)
     email: str | None = None
+    role: Literal["viewer", "analyst", "admin"] = "viewer"
 
 
 class LoginRequest(BaseModel):
@@ -31,10 +35,10 @@ class TokenResponse(BaseModel):
     role: str
 
 
-@router.post("/register", response_model=TokenResponse, status_code=201)
+@router.post("/register", response_model=TokenResponse, status_code=201, dependencies=[Depends(require_roles("admin"))])
 async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
     try:
-        user = await register_user(db, body.username, body.password, body.email)
+        user = await register_user(db, body.username, body.password, body.email, role=body.role)
     except ValueError as e:
         raise AppError(code="USER_EXISTS", message=str(e), status_code=409)
     token = create_token({"sub": str(user.id), "username": user.username, "role": user.role})

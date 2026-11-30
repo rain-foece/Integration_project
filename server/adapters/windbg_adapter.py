@@ -2,9 +2,13 @@
 
 import asyncio
 import os
+import re
 import time
 
 from server.adapters.base_adapter import BaseToolAdapter, ToolResult
+from server.adapters.param_schema import path_in_allowed_roots, valid_timeout, validate_param_keys
+
+_ALLOWED_COMMANDS = {"!analyze -v;q", "!analyze -v", "~*k;q", "lm;q", "q", "!threads;q", "~*kb;q"}
 
 
 # WinDbg/CDB 崩溃转储分析适配器，支持 analyze/stack/modules/memory/custom。
@@ -31,10 +35,23 @@ class WinDbgAdapter(BaseToolAdapter):
         self._exe_path = cdb_path or get_tool_path("windbg")
 
     def validate_input(self, params: dict) -> bool:
-        if "dump_file" not in params:
-            return False
         command = params.get("command", "analyze")
-        return command in ("analyze", "stack", "modules", "memory", "custom")
+        allowed = {"command", "dump_file", "thread_id", "address", "length", "commands"}
+        if command not in {"analyze", "stack", "modules", "memory", "custom"}:
+            return False
+        if not validate_param_keys(params, allowed) or not valid_timeout(params):
+            return False
+        if not path_in_allowed_roots(params.get("dump_file", "")):
+            return False
+        if command == "custom" and params.get("commands") not in _ALLOWED_COMMANDS:
+            return False
+        if "thread_id" in params and not re.fullmatch(r"[0-9a-fA-F]{1,8}", str(params["thread_id"])):
+            return False
+        if "address" in params and not re.fullmatch(r"0x[0-9a-fA-F]+|[0-9a-fA-F]+", str(params["address"])):
+            return False
+        if "length" in params and not re.fullmatch(r"[0-9]{1,8}", str(params["length"])):
+            return False
+        return True
 
     def _build_command(self, params: dict) -> list[str]:
         command = params.get("command", "analyze")

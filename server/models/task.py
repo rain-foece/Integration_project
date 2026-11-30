@@ -1,10 +1,15 @@
 # 任务（Task）数据模型
 
 from datetime import datetime
+from typing import TYPE_CHECKING
 from sqlalchemy import String, DateTime, ForeignKey, func, JSON, Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from server.models.database import Base
 import enum
+
+if TYPE_CHECKING:
+    from server.models.case import Case
+    from server.models.evidence import Evidence
 
 
 # 任务状态枚举
@@ -13,6 +18,7 @@ class TaskStatus(str, enum.Enum):
     RUNNING = "running"
     COMPLETED = "completed"
     FAILED = "failed"
+    CANCELLED = "cancelled"
 
 
 class Task(Base):
@@ -34,7 +40,6 @@ class Task(Base):
         comment="任务状态",
     )
     result_path: Mapped[str | None] = mapped_column(String(1024), nullable=True, comment="结果文件路径")
-    celery_task_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True, comment="Celery 任务 ID")
     progress: Mapped[int] = mapped_column(default=0, nullable=False, comment="执行进度 0-100")
     start_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, comment="任务开始时间")
     end_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, comment="任务结束时间")

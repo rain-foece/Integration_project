@@ -56,7 +56,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# JWT 认证中间件（仅在 web 模式生效）
+# JWT 认证中间件
 app.add_middleware(AuthMiddleware)
 
 app.add_exception_handler(AppError, app_exception_handler)

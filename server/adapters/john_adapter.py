@@ -5,6 +5,7 @@ import os
 import time
 
 from server.adapters.base_adapter import BaseToolAdapter, ToolResult
+from server.adapters.param_schema import path_in_allowed_roots, safe_token, valid_timeout, validate_param_keys
 
 # 常用格式映射
 _FORMATS = {
@@ -62,15 +63,22 @@ class JohnAdapter(BaseToolAdapter):
 
     def validate_input(self, params: dict) -> bool:
         command = params.get("command", "crack")
-        if command == "crack":
-            return "hash_file" in params
-        if command == "show":
-            return "hash_file" in params
-        if command == "test":
-            return True
-        if command == "list_formats":
-            return True
-        return False
+        allowed = {"command", "hash_file", "hash_format", "wordlist", "rules", "incremental", "session", "restore"}
+        if command not in {"crack", "show", "test", "list_formats"}:
+            return False
+        if not validate_param_keys(params, allowed) or not valid_timeout(params):
+            return False
+        if command in {"crack", "show"}:
+            if not path_in_allowed_roots(params.get("hash_file", "")):
+                return False
+        if "hash_format" in params and params["hash_format"] not in set(_FORMATS) | set(_FORMATS.values()):
+            return False
+        if "wordlist" in params and not path_in_allowed_roots(params["wordlist"]):
+            return False
+        for key in ("rules", "incremental", "session", "restore"):
+            if key in params and not safe_token(params[key]):
+                return False
+        return True
 
     def _resolve_format(self, fmt: str) -> str:
         """解析格式名称。"""

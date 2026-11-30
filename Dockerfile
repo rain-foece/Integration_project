@@ -16,7 +16,6 @@ COPY web/ web/
 
 # 网页模式运行
 ENV RUN_MODE=web
-ENV JWT_SECRET=change-this-to-a-random-string-in-production
 
 EXPOSE 8000
 

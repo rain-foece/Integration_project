@@ -2,8 +2,9 @@
 
 import os
 from pathlib import Path
+from typing import Literal
+from pydantic import ConfigDict, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings
-from typing import Optional
 
 
 # 应用配置类，所有配置项均可通过环境变量覆盖
@@ -26,11 +27,6 @@ class Settings(BaseSettings):
     DB_ECHO: bool = False
     DB_POOL_SIZE: int = 5
     DB_MAX_OVERFLOW: int = 10
-
-    # Redis 配置（Celery 消息队列）
-    REDIS_URL: str = "redis://localhost:6379/0"
-    CELERY_BROKER_URL: str = "redis://localhost:6379/1"
-    CELERY_RESULT_BACKEND: str = "redis://localhost:6379/2"
 
     # 文件存储配置
     # 证据文件存储根目录
@@ -71,24 +67,36 @@ class Settings(BaseSettings):
     LOG_FORMAT: str = "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
     LOG_DATE_FORMAT: str = "%Y-%m-%d %H:%M:%S"
 
-    # 运行模式："desktop" 或 "web"
-    RUN_MODE: str = "desktop"
-    # JWT 配置（网页模式需要）
-    JWT_SECRET: str = "change-me-in-production-use-a-random-string"
+    # 运行模式仅用于部署标识，任何模式都必须认证
+    RUN_MODE: Literal["desktop", "web"] = "web"
+    # 必须通过环境变量或本地启动器注入，禁止使用默认密钥
+    JWT_SECRET: str = ""
     JWT_ALGORITHM: str = "HS256"
     JWT_EXPIRE_HOURS: int = 24
+    TRUST_PROXY_HEADERS: bool = False
+    TRUSTED_PROXY_COUNT: int = Field(default=1, ge=1, le=10)
 
-    # Celery 配置
-    CELERY_TASK_TIME_LIMIT: int = 3600  # 任务超时时间（秒），默认 1 小时
-    CELERY_TASK_SOFT_TIME_LIMIT: int = 3300  # 软超时
+    @field_validator("JWT_SECRET")
+    @classmethod
+    def validate_jwt_secret(cls, value: str) -> str:
+        weak_values = {
+            "change-me-in-production-use-a-random-string",
+            "change-this-to-a-random-string-in-production",
+            "secret", "test", "development",
+        }
+        if len(value) < 32 or value.lower() in weak_values:
+            raise ValueError("JWT_SECRET 必须是至少 32 字符的非默认随机密钥")
+        return value
 
-    # 工具适配器配置
-    TOOLS_CONFIG_PATH: str = str(Path(__file__).resolve().parent.parent / "tools_config.yaml")
+    @model_validator(mode="after")
+    def validate_proxy_config(self):
+        if self.TRUST_PROXY_HEADERS and self.RUN_MODE == "desktop":
+            raise ValueError("桌面直连模式不应信任代理头")
+        return self
 
-    class Config:
-        env_file = ".env"
-        env_file_encoding = "utf-8"
-        case_sensitive = True
+    model_config = ConfigDict(
+        env_file=".env", env_file_encoding="utf-8", case_sensitive=True
+    )
 
 
 # 全局配置单例
@@ -105,6 +113,7 @@ def get_storage_paths() -> dict:
         "evidence": base / settings.EVIDENCE_DIR,
         "report": base / settings.REPORT_DIR,
         "temp": base / settings.TEMP_DIR,
+        "incoming": base / "incoming",
     }
     for p in paths.values():
         p.mkdir(parents=True, exist_ok=True)

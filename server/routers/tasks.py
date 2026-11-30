@@ -2,13 +2,19 @@
 
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from server.models import get_db, TaskStatus
 from server.services import task_service
 from server.routers.error_handlers import AppError
+from server.middleware.rbac import require_roles
+from server.utils.client_context import get_actor, get_client_ip
 
-router = APIRouter(prefix="/tasks", tags=["任务管理"])
+router = APIRouter(
+    prefix="/tasks",
+    tags=["任务管理"],
+    dependencies=[Depends(require_roles("admin", "analyst", "viewer"))],
+)
 
 
 # 创建任务请求
@@ -29,14 +35,12 @@ class TaskResponse(BaseModel):
     status: TaskStatus
     progress: int = 0
     result_path: str | None
-    celery_task_id: str | None
     start_time: str | None
     end_time: str | None
     error_message: str | None
     created_at: str
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # 任务列表响应
@@ -47,8 +51,8 @@ class TaskListResponse(BaseModel):
     limit: int
 
 
-# 创建取证任务，任务创建后会经由 Celery 异步执行
-@router.post("", response_model=TaskResponse, status_code=201)
+# 创建取证任务，任务创建后异步执行
+@router.post("", response_model=TaskResponse, status_code=201, dependencies=[Depends(require_roles("admin", "analyst"))])
 async def create_task(
     body: TaskCreateRequest,
     request: Request,
@@ -61,8 +65,8 @@ async def create_task(
             tool_name=body.tool_name,
             params=body.params,
             evidence_id=body.evidence_id,
-            operator=_get_client_ip(request),
-            ip_address=_get_client_ip(request),
+            operator=get_actor(request),
+            ip_address=get_client_ip(request),
         )
         return _task_to_response(task)
     except ValueError as e:
@@ -108,7 +112,7 @@ async def get_task(
 
 
 # 取消任务（仅 pending/running 状态可取消）
-@router.post("/{task_id}/cancel")
+@router.post("/{task_id}/cancel", dependencies=[Depends(require_roles("admin", "analyst"))])
 async def cancel_task(
     task_id: int,
     request: Request,
@@ -117,8 +121,8 @@ async def cancel_task(
     success = await task_service.cancel_task(
         db=db,
         task_id=task_id,
-        operator=_get_client_ip(request),
-        ip_address=_get_client_ip(request),
+        operator=get_actor(request),
+        ip_address=get_client_ip(request),
     )
     if not success:
         raise AppError(
@@ -139,16 +143,8 @@ def _task_to_response(task) -> TaskResponse:
         status=task.status,
         progress=getattr(task, 'progress', 0),
         result_path=task.result_path,
-        celery_task_id=task.celery_task_id,
         start_time=task.start_time.isoformat() if task.start_time else None,
         end_time=task.end_time.isoformat() if task.end_time else None,
         error_message=task.error_message,
         created_at=task.created_at.isoformat() if task.created_at else "",
     )
-
-
-def _get_client_ip(request: Request) -> str:
-    forwarded = request.headers.get("X-Forwarded-For")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"

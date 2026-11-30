@@ -223,8 +223,7 @@ class MyToolAdapter(BaseToolAdapter):
         # 实现取证逻辑
         return ToolResult(
             success=True,
-            result={"key": "value"},
-            message="分析完成",
+            data={"key": "value"},
         )
 ```
 

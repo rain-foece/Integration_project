@@ -5,6 +5,7 @@ import os
 import time
 
 from server.adapters.base_adapter import BaseToolAdapter, ToolResult
+from server.adapters.param_schema import path_in_allowed_roots, valid_timeout, validate_param_keys
 
 
 # NetworkMiner 网络取证分析适配器，支持 extract/analyze/live。
@@ -32,13 +33,18 @@ class NetworkMinerAdapter(BaseToolAdapter):
 
     def validate_input(self, params: dict) -> bool:
         command = params.get("command", "extract")
+        allowed = {"command", "pcap_dir", "pcap_file", "output_dir", "interface"}
+        if command not in {"extract", "analyze", "live"}:
+            return False
+        if not validate_param_keys(params, allowed) or not valid_timeout(params):
+            return False
         if command == "extract":
-            return "pcap_dir" in params
+            return path_in_allowed_roots(params.get("pcap_dir", ""), directory=True) and (
+                "output_dir" not in params or path_in_allowed_roots(params["output_dir"], directory=True)
+            )
         if command == "analyze":
-            return "pcap_file" in params
-        if command == "live":
-            return "interface" in params
-        return False
+            return path_in_allowed_roots(params.get("pcap_file", ""))
+        return isinstance(params.get("interface"), str) and bool(params["interface"]) and len(params["interface"]) <= 128
 
     def _build_command(self, params: dict) -> list[str]:
         command = params.get("command", "extract")

@@ -1,9 +1,13 @@
 # 报告（Report）数据模型
 
 from datetime import datetime
+from typing import TYPE_CHECKING
 from sqlalchemy import String, DateTime, ForeignKey, func, JSON
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from server.models.database import Base
+
+if TYPE_CHECKING:
+    from server.models.case import Case
 
 
 class Report(Base):
