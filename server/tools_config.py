@@ -1,8 +1,9 @@
 # 工具路径配置模块：外部工具（需要安装 EXE）的路径统一从此配置读取，默认从应用根目录的 tools/ 文件夹查找，也支持环境变量覆盖
 
 import os
-import sys
 from pathlib import Path
+
+from server.runtime_paths import get_app_dir
 
 
 # 解析工具根目录，兼容开发模式与 PyInstaller 打包模式
@@ -12,13 +13,8 @@ def _resolve_tools_dir() -> Path:
     if env_dir:
         return Path(env_dir)
 
-    # 2. PyInstaller 打包模式：tools/ 与 exe 所在目录同级
-    if getattr(sys, "frozen", False):
-        exe_dir = Path(sys.executable).resolve().parent
-        return exe_dir.parent / "tools"
-
-    # 3. 开发模式：app/../tools/
-    return Path(__file__).resolve().parent.parent / "tools"
+    # 2. 开发模式与打包模式：tools/ 与应用根目录同级
+    return get_app_dir() / "tools"
 
 
 _TOOLS_DIR = _resolve_tools_dir()

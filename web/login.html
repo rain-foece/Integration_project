@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>电子数据取证工具集成系统 - 登录</title>
+<link rel="icon" href="/static/favicon.ico">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body {
@@ -63,15 +64,22 @@ body {
         <label for="password">密码</label>
         <input type="password" id="password" required placeholder="请输入密码">
       </div>
+      <div class="form-group" id="confirmGroup" style="display:none">
+        <label for="confirmPassword">确认密码</label>
+        <input type="password" id="confirmPassword" placeholder="请再次输入密码">
+      </div>
       <button type="submit" class="btn btn-primary" id="submitBtn">登 录</button>
     </form>
-    <p class="toggle-link">账号由管理员创建，如需开通请联系管理员。</p>
+    <p class="toggle-link" id="helpText">账号由管理员创建，如需开通请联系管理员。</p>
   </div>
-  <div class="footer">Forensics Platform v3.0</div>
+  <div class="footer">Forensics Platform v3.0.0</div>
 </div>
 
 <script>
 const apiBase = '/api/v1';
+const setupToken = new URLSearchParams(window.location.search).get('setup_token') || '';
+let needsSetup = false;
+if (setupToken) window.history.replaceState(null, '', window.location.pathname);
 
 function showError(msg) {
   const el = document.getElementById('errorMsg');
@@ -80,20 +88,49 @@ function showError(msg) {
   setTimeout(() => el.classList.remove('show'), 5000);
 }
 
+async function loadSetupStatus() {
+  try {
+    const resp = await fetch(apiBase + '/auth/status');
+    const data = await resp.json();
+    needsSetup = data.needs_setup === true;
+    document.getElementById('pageTitle').textContent = needsSetup ? '首次使用' : '登录';
+    document.getElementById('pageSubtitle').textContent = needsSetup ? '创建本机管理员账号' : '电子数据取证工具集成系统';
+    document.getElementById('confirmGroup').style.display = needsSetup ? 'block' : 'none';
+    document.getElementById('confirmPassword').required = needsSetup;
+    document.getElementById('password').minLength = needsSetup ? 12 : 1;
+    document.getElementById('password').placeholder = needsSetup ? '至少 12 个字符' : '请输入密码';
+    document.getElementById('submitBtn').textContent = needsSetup ? '创建管理员' : '登 录';
+    document.getElementById('helpText').textContent = needsSetup ? '初始化仅允许一次，请妥善保管管理员密码。' : '账号由管理员创建，如需开通请联系管理员。';
+  } catch (err) {
+    showError('无法连接服务，请确认程序已正常启动');
+  }
+}
+
 document.getElementById('authForm').addEventListener('submit', async function(e) {
   e.preventDefault();
   const username = document.getElementById('username').value.trim();
   const password = document.getElementById('password').value;
+  const confirmation = document.getElementById('confirmPassword').value;
 
   if (!username || !password) {
     showError('请填写用户名和密码');
     return;
   }
+  if (needsSetup && password !== confirmation) {
+    showError('两次输入的密码不一致');
+    return;
+  }
+  if (needsSetup && !setupToken) {
+    showError('缺少初始化凭证，请关闭并重新启动桌面程序');
+    return;
+  }
 
   try {
-    const resp = await fetch(apiBase + '/auth/login', {
+    const headers = { 'Content-Type': 'application/json' };
+    if (needsSetup) headers['X-Setup-Token'] = setupToken;
+    const resp = await fetch(apiBase + (needsSetup ? '/auth/setup' : '/auth/login'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ username, password }),
     });
     const data = await resp.json();
@@ -109,6 +146,7 @@ document.getElementById('authForm').addEventListener('submit', async function(e)
     showError('网络错误，请检查服务器连接');
   }
 });
+loadSetupStatus();
 </script>
 </body>
 </html>

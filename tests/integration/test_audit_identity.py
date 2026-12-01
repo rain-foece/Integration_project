@@ -29,7 +29,7 @@ async def test_audit_operator_uses_jwt_identity_not_forwarded_header(client, db_
 
 async def test_desktop_mode_does_not_bypass_authentication(client, monkeypatch):
     monkeypatch.setattr(settings, "RUN_MODE", "desktop")
-    response = await client.get("/api/v1/cases")
+    response = await client.get("/api/v1/cases", headers={"Host": "127.0.0.1:8000"})
     assert response.status_code == 401
 
 

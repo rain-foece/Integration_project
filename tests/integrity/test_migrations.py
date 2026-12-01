@@ -23,7 +23,7 @@ def test_empty_database_migration_creates_tables_and_triggers(tmp_path):
     run_upgrade(database)
     with closing(sqlite3.connect(database)) as conn, conn:
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        assert {"cases", "evidences", "tasks", "reports", "audit_logs", "users", "case_seals", "alembic_version"} <= tables
+        assert {"cases", "evidences", "tasks", "reports", "audit_logs", "users", "case_seals", "setup_state", "alembic_version"} <= tables
         triggers = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='trigger'")}
         assert {"audit_logs_no_update", "audit_logs_no_delete"} <= triggers
         columns = {r[1] for r in conn.execute("PRAGMA table_info(audit_logs)")}

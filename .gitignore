@@ -49,3 +49,8 @@ tools/docker-compose.tools.yml
 
 # Error log
 error.log
+*.log
+
+# External tools are installed next to the built EXE
+tools/*
+!tools/README.txt

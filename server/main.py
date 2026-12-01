@@ -21,6 +21,7 @@ from server.routers.integrity import router as integrity_router
 
 from server.routers.error_handlers import AppError, app_exception_handler, general_exception_handler, error_response
 from server.integrity.seal import CaseSealedError
+from server.runtime_paths import get_bundle_dir
 from server.middleware.auth import AuthMiddleware
 
 setup_logging()
@@ -74,8 +75,8 @@ app.include_router(tools_router, prefix=api_prefix)
 app.include_router(auth_router, prefix=api_prefix)
 app.include_router(integrity_router, prefix=api_prefix)
 
-# web/ 目录与 server/ 同级的项目根目录下
-web_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "web")
+# web/ 在开发时位于仓库根目录，在单文件中位于 PyInstaller 解包目录
+web_dir = str(get_bundle_dir() / "web")
 app.mount("/static", StaticFiles(directory=web_dir), name="static")
 
 

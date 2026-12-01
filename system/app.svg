@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="电子数据取证平台">
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#173b63"/>
+      <stop offset="1" stop-color="#07182b"/>
+    </linearGradient>
+    <linearGradient id="shield" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#53d6c5"/>
+      <stop offset="1" stop-color="#1f8fa4"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="52" fill="url(#background)"/>
+  <path d="M128 28 204 54v62c0 49-29 84-76 108-47-24-76-59-76-108V54Z" fill="#0d2943" stroke="#62ddd0" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M128 48 184 68v47c0 38-21 66-56 86-35-20-56-48-56-86V68Z" fill="url(#shield)" opacity=".92"/>
+  <g fill="none" stroke="#f3fbff" stroke-width="8" stroke-linecap="round">
+    <path d="M91 119c0-20 16-36 36-36s37 16 37 37"/>
+    <path d="M105 122c0-12 10-22 22-22s23 10 23 23"/>
+    <path d="M119 125c0-5 4-9 9-9s9 4 9 10c0 16-7 28-19 39"/>
+    <path d="M91 130c3 20 15 34 31 44"/>
+    <path d="M137 138c-2 13-8 23-17 31"/>
+  </g>
+</svg>

@@ -132,11 +132,14 @@ python launcher/web_launcher.py
 
 ### 方式三：打包为 EXE
 
-```bash
-cd system
-pyinstaller ForensicsPlatform.spec
-# 输出: system/dist/ForensicsPlatform/ForensicsPlatform.exe
+在 Windows 上安装构建依赖后，双击构建脚本：
+
+```bat
+python -m pip install -r system\requirements.txt -r system\requirements-dev.txt
+system\build_exe.bat
 ```
+
+输出为单文件 `dist\ForensicsPlatform.exe`，无需安装 Python。详细构建、数据目录和外部工具说明见 [PACKAGING.md](PACKAGING.md)，完整文件关系树见 [FILE_STRUCTURE.md](FILE_STRUCTURE.md)。
 
 ## 内置工具 (10 个)
 

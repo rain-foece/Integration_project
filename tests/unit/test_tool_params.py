@@ -36,3 +36,14 @@ def test_fiddler_rejects_script_metacharacters_in_archive_path(tmp_path, monkeyp
     monkeypatch.setattr(settings, "STORAGE_ROOT", str(tmp_path))
     archive = tmp_path / 'bad";raise Exception("injected");#.saz'
     assert FiddlerAdapter().validate_input({"command": "export", "saz_file": str(archive)}) is False
+
+
+def test_external_tool_inputs_use_executable_adjacent_tools_directory(tmp_path, monkeypatch):
+    from server.adapters import param_schema
+
+    tools_dir = tmp_path / "tools"
+    tools_dir.mkdir()
+    archive = tools_dir / "capture.saz"
+    archive.write_bytes(b"test")
+    monkeypatch.setattr(param_schema, "get_tools_dir", lambda: tools_dir, raising=False)
+    assert param_schema.path_in_allowed_roots(str(archive)) is True

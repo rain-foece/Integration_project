@@ -7,19 +7,23 @@ import threading
 import asyncio
 from pathlib import Path
 
-# 路径: launcher/ 的父目录是项目根目录
-if getattr(sys, "frozen", False):
-    _ROOT_DIR = Path(sys.executable).resolve().parent
-else:
-    _ROOT_DIR = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(_ROOT_DIR))
+# 打包资源位于解包目录，可变数据位于用户数据目录
+if not getattr(sys, "frozen", False):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from server.runtime_paths import get_bundle_dir, get_data_dir
+
+_BUNDLE_DIR = get_bundle_dir()
+_DATA_DIR = get_data_dir()
+sys.path.insert(0, str(_BUNDLE_DIR))
+_DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def main():
     import socket
     from launcher.bootstrap import ensure_local_secret
 
-    ensure_local_secret(_ROOT_DIR)
+    ensure_local_secret(_DATA_DIR)
     port = 8000
     no_browser = False
     args = sys.argv[1:]

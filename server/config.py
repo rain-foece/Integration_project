@@ -1,10 +1,13 @@
 # 应用配置模块，从环境变量读取配置项
 
 import os
+import sys
 from pathlib import Path
 from typing import Literal
 from pydantic import ConfigDict, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings
+
+from server.runtime_paths import get_data_dir
 
 
 # 应用配置类，所有配置项均可通过环境变量覆盖
@@ -12,13 +15,13 @@ class Settings(BaseSettings):
 
     # 应用基础配置
     APP_NAME: str = "Forensics Tool Integration Platform"
-    APP_VERSION: str = "1.0.0"
+    APP_VERSION: str = "3.0.0"
     APP_ENV: str = "development"
     DEBUG: bool = True
 
     # 数据库配置
-    # SQLite 数据库文件，固定放在项目根目录，无论从哪个目录启动都能找到
-    DB_PATH: str = str(Path(__file__).resolve().parent.parent / "forensics.db")
+    # SQLite 数据库文件；开发模式在项目根目录，打包模式在用户本地数据目录
+    DB_PATH: str = str(get_data_dir() / "forensics.db")
     DATABASE_URL: str = ""
 
     # 切换 PostgreSQL 时使用：
@@ -30,7 +33,7 @@ class Settings(BaseSettings):
 
     # 文件存储配置
     # 证据文件存储根目录
-    STORAGE_ROOT: str = str(Path(__file__).resolve().parent.parent / "storage")
+    STORAGE_ROOT: str = str(get_data_dir() / "storage")
     # 子目录
     EVIDENCE_DIR: str = "evidences"
     REPORT_DIR: str = "reports"
@@ -71,6 +74,7 @@ class Settings(BaseSettings):
     RUN_MODE: Literal["desktop", "web"] = "web"
     # 必须通过环境变量或本地启动器注入，禁止使用默认密钥
     JWT_SECRET: str = ""
+    DESKTOP_SETUP_TOKEN: str = ""
     JWT_ALGORITHM: str = "HS256"
     JWT_EXPIRE_HOURS: int = 24
     TRUST_PROXY_HEADERS: bool = False
@@ -98,14 +102,17 @@ class Settings(BaseSettings):
         return self
 
     model_config = ConfigDict(
-        env_file=".env", env_file_encoding="utf-8", case_sensitive=True
+        env_file=None if getattr(sys, "frozen", False) else ".env",
+        env_file_encoding="utf-8",
+        case_sensitive=True,
     )
 
 
 # 全局配置单例
 settings = Settings()
-# 如果 DATABASE_URL 未通过环境变量设置，则使用项目根目录的 SQLite 数据库
-if not settings.DATABASE_URL:
+if getattr(sys, "frozen", False) and settings.RUN_MODE == "desktop":
+    settings.DATABASE_URL = f"sqlite+aiosqlite:///{settings.DB_PATH}"
+elif not settings.DATABASE_URL:
     settings.DATABASE_URL = f"sqlite+aiosqlite:///{settings.DB_PATH}"
 
 

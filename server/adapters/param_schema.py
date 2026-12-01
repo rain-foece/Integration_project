@@ -2,6 +2,7 @@ import re
 from pathlib import Path
 
 from server.config import settings
+from server.tools_config import get_tools_dir
 from server.utils.path_security import resolve_within
 
 
@@ -18,7 +19,7 @@ def path_in_allowed_roots(value: str, *, directory: bool = False) -> bool:
     try:
         path = Path(value)
         resolved = path.resolve(strict=False)
-        roots = [Path(settings.STORAGE_ROOT).resolve(), Path(__file__).resolve().parents[2] / "tools"]
+        roots = [Path(settings.STORAGE_ROOT).resolve(), get_tools_dir().resolve()]
         if not any(resolved.is_relative_to(root.resolve()) for root in roots):
             return False
         if directory:
