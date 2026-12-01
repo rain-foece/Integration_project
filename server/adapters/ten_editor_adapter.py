@@ -282,5 +282,6 @@ class TenEditorAdapter(BaseToolAdapter):
             "entity_type": "file",
             "entity_value": data.get("file_path", ""),
             "description": "file_stats modified_time",
+            "tz_assumed": False,
             "raw_ref": str({"modified_timestamp": data["modified_timestamp"]}),
         }]
