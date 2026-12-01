@@ -256,6 +256,9 @@ tr:hover td { background: rgba(6,182,212,0.03); }
     <a href="#integrity" data-page="integrity">
       <span class="nav-icon">🔐</span> 证据链
     </a>
+    <a href="#timeline" data-page="timeline">
+      <span class="nav-icon">📈</span> 时间线
+    </a>
   </div>
   <div class="sidebar-footer">
     v1.0 · 16 工具集成
@@ -448,6 +451,28 @@ tr:hover td { background: rgba(6,182,212,0.03); }
       </div>
     </div>
   </div>
+  <div id="page-timeline" class="page">
+    <div class="page-header">
+      <h1>跨源时间线</h1>
+      <p>归并多数据源事件，标注反取证告警</p>
+    </div>
+    <div class="card" style="margin-bottom:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+      <select id="timeline-case-select" style="min-width:260px"></select>
+      <input id="timeline-sources" placeholder="来源过滤，逗号分隔（空=全部）" style="width:240px">
+      <button class="btn" onclick="loadTimeline()">刷新</button>
+      <button class="btn btn-outline" onclick="timelineZoom(0.5)">放大</button>
+      <button class="btn btn-outline" onclick="timelineZoom(2)">缩小</button>
+      <button class="btn btn-outline" onclick="timelineReset()">重置窗口</button>
+      <span id="timeline-count" style="color:var(--muted)"></span>
+    </div>
+    <div class="card">
+      <canvas id="timeline-canvas" width="1100" height="460" style="width:100%;background:#0b1220;border-radius:8px"></canvas>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h3>反取证告警</h3>
+      <div id="timeline-findings" style="color:var(--muted)">暂无告警</div>
+    </div>
+  </div>
 </main>
 
 <div class="modal-bg" id="case-modal">
@@ -526,6 +551,7 @@ function showPage(page) {
   if (page === 'tasks') loadTasks();
   if (page === 'reports') loadReports();
   if (page === 'integrity') loadIntegrityCases();
+  if (page === 'timeline') loadTimelineCases();
 }
 
 document.querySelectorAll('.sidebar-nav a').forEach(a => {
@@ -1014,6 +1040,109 @@ if (!window.location.hostname.includes('127.0.0.1') && !window.location.hostname
 }
 
 loadDashboard();
+let timelineEvents = [];
+let timelineFindings = [];
+let timelineWindow = null;
+
+function tlEscape(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function loadTimelineCases() {
+  try {
+    const data = await api('GET', '/cases?limit=100');
+    const select = document.getElementById('timeline-case-select');
+    select.innerHTML = '<option value="">-- 选择案件 --</option>';
+    for (const c of data.items || []) {
+      const o = document.createElement('option');
+      o.value = String(c.id);
+      o.textContent = c.case_number + ' · ' + c.name;
+      select.appendChild(o);
+    }
+    if (select.value) await loadTimeline();
+  } catch (e) { toast('加载案件失败: ' + e.message, 'error'); }
+}
+
+async function loadTimeline() {
+  const id = Number(document.getElementById('timeline-case-select').value);
+  if (!id) { toast('请先选择案件', 'error'); return; }
+  const sources = document.getElementById('timeline-sources').value.trim();
+  try {
+    const qs = (sources ? '?sources=' + encodeURIComponent(sources) + '&' : '?') + 'limit=5000';
+    const data = await api('GET', '/cases/' + id + '/timeline' + qs);
+    timelineEvents = data.events || [];
+    timelineFindings = data.findings || [];
+    timelineWindow = null;
+    document.getElementById('timeline-count').textContent = '共 ' + timelineEvents.length + ' 条事件';
+    const box = document.getElementById('timeline-findings');
+    box.innerHTML = timelineFindings.length
+      ? timelineFindings.map(f => '<div style="color:var(--danger);margin:4px 0">[' + tlEscape(f.rule_id) + '] ' + tlEscape(f.explanation) + '</div>').join('')
+      : '暂无告警';
+    renderTimeline();
+  } catch (e) { toast('加载时间线失败: ' + e.message, 'error'); }
+}
+
+function timelineBounds() {
+  if (!timelineEvents.length) return null;
+  const ts = timelineEvents.map(e => Date.parse(e.timestamp));
+  let lo = Math.min.apply(null, ts), hi = Math.max.apply(null, ts);
+  if (timelineWindow) { lo = timelineWindow[0]; hi = timelineWindow[1]; }
+  if (hi === lo) hi = lo + 3600000;
+  return [lo, hi];
+}
+
+function timelineZoom(factor) {
+  const b = timelineBounds();
+  if (!b) return;
+  const mid = (b[0] + b[1]) / 2;
+  const half = (b[1] - b[0]) * factor / 2;
+  timelineWindow = [mid - half, mid + half];
+  renderTimeline();
+}
+
+function timelineReset() { timelineWindow = null; renderTimeline(); }
+
+function renderTimeline() {
+  const canvas = document.getElementById('timeline-canvas');
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const bounds = timelineBounds();
+  if (!bounds) {
+    ctx.fillStyle = '#8aa';
+    ctx.font = '14px sans-serif';
+    ctx.fillText('暂无事件', 20, 40);
+    return;
+  }
+  const lo = bounds[0], hi = bounds[1];
+  const lanes = Array.from(new Set(timelineEvents.map(e => e.source_tool)));
+  const flagged = new Set();
+  timelineFindings.forEach(f => {
+    let ids = [];
+    try { ids = JSON.parse(f.event_ids) || []; } catch (e) { ids = []; }
+    ids.forEach(id => flagged.add(id));
+  });
+  const laneH = Math.max(28, Math.min(60, (canvas.height - 40) / lanes.length));
+  lanes.forEach((lane, i) => {
+    ctx.fillStyle = '#16233b';
+    ctx.fillRect(90, 30 + i * laneH, canvas.width - 110, laneH - 6);
+    ctx.fillStyle = '#9fb3c8';
+    ctx.font = '12px sans-serif';
+    ctx.fillText(lane, 8, 30 + i * laneH + laneH / 2);
+  });
+  let drawn = 0;
+  for (const e of timelineEvents) {
+    const t = Date.parse(e.timestamp);
+    if (t < lo || t > hi) continue;
+    const lane = lanes.indexOf(e.source_tool);
+    const x = 90 + (t - lo) / (hi - lo) * (canvas.width - 110);
+    const y = 30 + lane * laneH + laneH / 2 - 3;
+    ctx.fillStyle = flagged.has(e.id) || e.confidence < 1 ? '#ff5c5c' : '#4fd1a1';
+    ctx.fillRect(x - 2, y, 5, 6);
+    drawn++;
+  }
+  ctx.fillStyle = '#9fb3c8';
+  ctx.fillText(new Date(lo).toISOString().slice(0, 16) + ' → ' + new Date(hi).toISOString().slice(0, 16) + '  绘制 ' + drawn + '/' + timelineEvents.length, 90, canvas.height - 8);
+}
 </script>
 
 </body>

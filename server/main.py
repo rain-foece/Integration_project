@@ -18,6 +18,7 @@ from server.routers.reports import router as reports_router
 from server.routers.tools import router as tools_router
 from server.routers.auth import router as auth_router
 from server.routers.integrity import router as integrity_router
+from server.routers.timeline import router as timeline_router
 
 from server.routers.error_handlers import AppError, app_exception_handler, general_exception_handler, error_response
 from server.integrity.seal import CaseSealedError
@@ -74,6 +75,7 @@ app.include_router(reports_router, prefix=api_prefix)
 app.include_router(tools_router, prefix=api_prefix)
 app.include_router(auth_router, prefix=api_prefix)
 app.include_router(integrity_router, prefix=api_prefix)
+app.include_router(timeline_router, prefix=api_prefix)
 
 # web/ 在开发时位于仓库根目录，在单文件中位于 PyInstaller 解包目录
 web_dir = str(get_bundle_dir() / "web")
