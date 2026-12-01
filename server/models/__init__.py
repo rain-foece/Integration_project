@@ -9,6 +9,7 @@ from server.models.audit_log import AuditLog
 from server.models.user import User
 from server.models.case_seal import CaseSeal
 from server.models.setup_state import SetupState
+from server.models.event import ForensicEvent, AFFinding
 
 __all__ = [
     "Base",
@@ -26,4 +27,6 @@ __all__ = [
     "AuditLog",
     "CaseSeal",
     "SetupState",
+    "ForensicEvent",
+    "AFFinding",
 ]
