@@ -1,5 +1,6 @@
 """时间线存储层：事件归一化、批量写入与范围查询。"""
 
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -33,6 +34,7 @@ def normalize_timestamp(value: Any) -> tuple[datetime, bool]:
     text = str(value).strip()
     if text.endswith(("Z", "z")):
         text = text[:-1] + "+00:00"
+    text = re.sub(r"^(\d{4}):(\d{2}):(\d{2})[ T]", r"\1-\2-\3 ", text)
     parsed = datetime.fromisoformat(text)
     if parsed.tzinfo is None:
         return parsed.replace(tzinfo=timezone.utc), True

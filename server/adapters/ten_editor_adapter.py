@@ -268,3 +268,19 @@ class TenEditorAdapter(BaseToolAdapter):
                 error=f"执行异常: {e}",
                 duration=duration,
             )
+
+    def extract_events(self, result, params):
+        if not result.success or not isinstance(result.data, dict):
+            return []
+        data = result.data
+        if data.get("command") != "file_stats" or "modified_timestamp" not in data:
+            return []
+        return [{
+            "source_tool": self.tool_name,
+            "event_type": "file_modified",
+            "timestamp": data["modified_timestamp"],
+            "entity_type": "file",
+            "entity_value": data.get("file_path", ""),
+            "description": "file_stats modified_time",
+            "raw_ref": str({"modified_timestamp": data["modified_timestamp"]}),
+        }]

@@ -312,3 +312,28 @@ class WiresharkAdapter(BaseToolAdapter):
                 error=f"PCAP 解析异常: {str(e)}",
                 duration=round(duration, 4),
             )
+
+    def extract_events(self, result, params):
+        if not result.success or not isinstance(result.data, dict):
+            return []
+        from server.adapters.event_extract import local_timezone_label
+
+        events = []
+        for value in result.data.values():
+            if not isinstance(value, list):
+                continue
+            for packet in value:
+                if not isinstance(packet, dict) or "timestamp" not in packet:
+                    continue
+                events.append({
+                    "source_tool": self.tool_name,
+                    "event_type": "network_packet",
+                    "timestamp": packet["timestamp"],
+                    "entity_type": "flow",
+                    "entity_value": f"{packet.get('src', '?')} -> {packet.get('dst', '?')}",
+                    "description": packet.get("info") or packet.get("protocol", ""),
+                    "source_timezone": local_timezone_label(),
+                    "tz_assumed": True,
+                    "raw_ref": str(packet),
+                })
+        return events

@@ -57,3 +57,7 @@ class BaseToolAdapter(ABC):
             "description": self.description,
             "capabilities": self.capabilities,
         }
+
+    def extract_events(self, result: ToolResult, params: dict) -> list[dict]:
+        """从工具结果抽取时间线事件；默认空实现，保持既有调用契约。"""
+        return []

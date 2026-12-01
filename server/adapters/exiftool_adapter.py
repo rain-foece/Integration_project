@@ -223,3 +223,29 @@ class ExifToolAdapter(BaseToolAdapter):
                 return f"{size:.1f} {unit}"
             size /= 1024
         return f"{size:.1f} PB"
+
+    _EVENT_TAGS = {
+        "DateTimeOriginal": "photo_taken",
+        "CreateDate": "file_created",
+        "FileModifyDate": "file_modified",
+        "ModifyDate": "file_modified",
+    }
+
+    def extract_events(self, result, params):
+        if not result.success or not isinstance(result.data, dict):
+            return []
+        metadata = result.data.get("metadata") or {}
+        file_path = result.data.get("file", "")
+        events = []
+        for tag, event_type in self._EVENT_TAGS.items():
+            if tag in metadata:
+                events.append({
+                    "source_tool": self.tool_name,
+                    "event_type": event_type,
+                    "timestamp": metadata[tag],
+                    "entity_type": "file",
+                    "entity_value": file_path,
+                    "description": f"EXIF {tag}",
+                    "raw_ref": str({tag: metadata[tag]}),
+                })
+        return events
