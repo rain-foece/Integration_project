@@ -489,3 +489,22 @@ class IBackupBotAdapter(BaseToolAdapter):
                 error=f"iBackupBot 执行异常: {str(e)}",
                 duration=duration,
             )
+
+    def extract_events(self, result, params):
+        from server.adapters.event_extract import scan_events
+        if not result.success or not isinstance(result.data, dict):
+            return []
+        events = []
+        for message in result.data.get("messages") or []:
+            if not isinstance(message, dict) or not message.get("date"):
+                continue
+            events.append({
+                "source_tool": self.tool_name,
+                "event_type": "message_sent" if message.get("direction") == "out" else "message_received",
+                "timestamp": message["date"],
+                "entity_type": "account",
+                "entity_value": message.get("address", ""),
+                "description": message.get("service", ""),
+                "raw_ref": str(message),
+            })
+        return events or scan_events(self.tool_name, result.data)

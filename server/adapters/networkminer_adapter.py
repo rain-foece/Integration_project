@@ -165,3 +165,7 @@ class NetworkMinerAdapter(BaseToolAdapter):
                 error=f"NetworkMiner 执行异常: {str(e)}",
                 duration=duration,
             )
+
+    def extract_events(self, result, params):
+        from server.adapters.event_extract import scan_events
+        return scan_events(self.tool_name, result.data if result.success else None)
